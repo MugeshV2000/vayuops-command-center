@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VayuOps | Gemini Live Cold-Chain Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <header class="border-b border-slate-800 px-6 py-4 flex items-center justify-between bg-slate-900/70">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight text-emerald-400">VayuOps Cold-Chain Voice Copilot</h1>
+      <p class="text-xs text-slate-400">Gemini Multimodal Live API • Cloud SQL PostgreSQL + pgvector • Two-Phase HITL Governance</p>
+    </div>
+    <div id="connBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-amber-400">Disconnected</div>
+  </header>
+
+  <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 p-6">
+    <section class="lg:col-span-5 space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">1. Sub-Second Voice Channel</h2>
+          <span class="text-xs text-emerald-400 font-mono">16kHz PCM ↔ 24kHz PCM</span>
+        </div>
+
+        <div class="flex gap-3">
+          <button id="startBtn" onclick="startSession()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 px-4 rounded-lg transition">
+            Start Live Mic
+          </button>
+          <button id="stopBtn" onclick="stopSession()" disabled class="bg-rose-600/80 disabled:opacity-40 hover:bg-rose-500 text-white font-semibold py-2.5 px-4 rounded-lg transition">
+            Stop
+          </button>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-slate-800">
+          <p class="text-xs text-slate-400">Quick Bilingual Test Triggers (or speak directly into mic):</p>
+          <button onclick="sendText('Vijayawada hub mein Insulin stock check karo aur Truck AP-16 ka temperature alert diagnose karo.')" class="w-full text-left text-xs bg-slate-800 hover:bg-slate-700 p-2.5 rounded-lg text-slate-200">
+            🇮🇳 Hinglish: "Vijayawada hub mein Insulin stock check karo aur Truck AP-16 ka temperature alert diagnose karo."
+          </button>
+          <button onclick="sendText('Vijayawada hub lo Insulin stock entha undi, mariyu Truck AP-16 temperature alert check cheyi.')" class="w-full text-left text-xs bg-slate-800 hover:bg-slate-700 p-2.5 rounded-lg text-slate-200">
+            🇮🇳 Tenglish: "Vijayawada hub lo Insulin stock entha undi, mariyu Truck AP-16 temperature alert check cheyi."
+          </button>
+          <button onclick="sendText('Yes, confirmed. Execute the 200-unit emergency transfer from Hyderabad to Vijayawada now.')" class="w-full text-left text-xs bg-emerald-950/60 border border-emerald-800/60 hover:bg-emerald-900/50 p-2.5 rounded-lg text-emerald-200">
+            ✅ Two-Phase Confirm: "Yes, confirmed. Execute the 200-unit emergency transfer from Hyderabad to Vijayawada now."
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">2. Live Cold-Chain State</h2>
+          <div class="flex items-center gap-2"><span id="refreshStatus" class="text-[11px] text-emerald-400"></span><button id="refreshBtn" onclick="refreshState(true)" class="text-xs text-sky-400 hover:underline">Refresh SQL</button></div>
+        </div>
+        <div id="fleetBox" class="space-y-2 text-xs"></div>
+        <div id="inventoryBox" class="space-y-2 text-xs pt-2 border-t border-slate-800"></div>
+      </div>
+    </section>
+
+    <section class="lg:col-span-7 space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col h-[78vh]">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">3. Real-Time SQL, pgvector RAG & Audit Governance Trace</h2>
+          <button onclick="document.getElementById('eventFeed').innerHTML=''" class="text-xs text-slate-400 hover:text-white">Clear</button>
+        </div>
+        <div id="eventFeed" class="flex-1 overflow-y-auto space-y-3 pt-4 pr-1 text-xs font-mono">
+          <div class="text-slate-500">Click "Start Live Mic" and speak in English, Hindi, or Telugu to see live tool execution...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let ws = null;
+    let audioCtx = null;
+    let mediaStream = null;
+    let processor = null;
+    let micCtx = null;
+    let nextPlayTime = 0;
+    let activeSources = [];
+
+    function appendFeed(title, badgeColor, bodyHtml) {
+      const feed = document.getElementById("eventFeed");
+      const card = document.createElement("div");
+      card.className = "bg-slate-950 border border-slate-800 rounded-lg p-3.5 space-y-1.5";
+      card.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="px-2 py-0.5 rounded text-[11px] font-bold ${badgeColor}">${title}</span>
+          <span class="text-[11px] text-slate-500">${new Date().toLocaleTimeString()}</span>
+        </div>
+        <div class="text-slate-200 whitespace-pre-wrap leading-relaxed">${bodyHtml}</div>
+      `;
+      feed.prepend(card);
+    }
+
+    function stopPlayback() {
+      activeSources.forEach(s => { try { s.stop(); } catch (e) {} });
+      activeSources = [];
+      if (audioCtx) nextPlayTime = audioCtx.currentTime;
+    }
+
+    function playPcm24k(arrayBuffer) {
+      if (!audioCtx) return;
+      const int16 = new Int16Array(arrayBuffer);
+      const float32 = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768.0;
+
+      const buffer = audioCtx.createBuffer(1, float32.length, 24000);
+      buffer.copyToChannel(float32, 0);
+
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audioCtx.destination);
+
+      const now = audioCtx.currentTime;
+      if (nextPlayTime < now) nextPlayTime = now;
+      source.start(nextPlayTime);
+      nextPlayTime += buffer.duration;
+      activeSources.push(source);
+    }
+
+    async function startSession() {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 24000 }); await audioCtx.resume();
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws/voice`);
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = async () => {
+        document.getElementById("connBadge").textContent = "Live Connected";
+        document.getElementById("connBadge").className = "px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950 text-emerald-400";
+        document.getElementById("startBtn").disabled = true;
+        document.getElementById("stopBtn").disabled = false;
+
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, sampleRate: 16000, echoCancellation: true, noiseSuppression: true } });
+          micCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 }); await micCtx.resume();
+          const src = micCtx.createMediaStreamSource(mediaStream);
+          processor = micCtx.createScriptProcessor(2048, 1, 1);
+          processor.onaudioprocess = (e) => {
+            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            const input = e.inputBuffer.getChannelData(0);
+            const pcm16 = new Int16Array(input.length);
+            for (let i = 0; i < input.length; i++) {
+              const s = Math.max(-1, Math.min(1, input[i]));
+              pcm16[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+            }
+            ws.send(pcm16.buffer);
+          };
+          src.connect(processor);
+          processor.connect(micCtx.destination);
+        } catch (err) {
+          appendFeed("MIC NOTICE", "bg-amber-900 text-amber-200", "Microphone access blocked or unavailable—use the text trigger buttons on the left.");
+        }
+      };
+
+      ws.onmessage = (event) => {
+        if (event.data instanceof ArrayBuffer) {
+          playPcm24k(event.data);
+          return;
+        }
+        const msg = JSON.parse(event.data);
+        if (msg.type === "interrupted") {
+          stopPlayback();
+          appendFeed("BARGE-IN DETECTED", "bg-amber-900 text-amber-200", "Supervisor interrupted speech — audio buffer flushed immediately.");
+        } else if (msg.type === "telemetry_event") {
+          if (msg.category === "SQL_QUERY" || msg.category === "FLEET_SQL") {
+            appendFeed(msg.category, "bg-sky-900 text-sky-200", `SQL: ${msg.sql}
+Result: ${JSON.stringify(msg.result, null, 2)}`);
+          } else if (msg.category === "PGVECTOR_RAG") {
+            appendFeed("PGVECTOR SOP RETRIEVAL", "bg-purple-900 text-purple-200", `Query: "${msg.query}"
+Matched SOPs: ${JSON.stringify(msg.matches, null, 2)}`);
+          } else if (msg.category === "HITL_PENDING") {
+            appendFeed("TWO-PHASE HITL GATE", "bg-amber-900 text-amber-200", msg.message);
+          } else if (msg.category === "ACTION_COMMITTED") {
+            appendFeed("COMMITTED TRANSFER + AUDIT LOG", "bg-emerald-900 text-emerald-200", JSON.stringify(msg.payload, null, 2));
+            refreshState();
+          }
+        } else if (msg.type === "error") {
+          if (!msg.message.includes("1011") && !msg.message.includes("keepalive")) { if (!msg.message.includes("1011") && !msg.message.includes("keepalive")) { appendFeed("ERROR", "bg-rose-900 text-rose-200", msg.message); } }
+        }
+      };
+
+      ws.onclose = () => {
+        document.getElementById("connBadge").textContent = "Disconnected";
+        document.getElementById("connBadge").className = "px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-amber-400";
+        document.getElementById("startBtn").disabled = false;
+        document.getElementById("stopBtn").disabled = true;
+      };
+    }
+
+    function stopSession() {
+      stopPlayback();
+      if (processor) { try { processor.disconnect(); } catch(e) {} processor = null; }
+      if (micCtx) { try { micCtx.close(); } catch(e) {} micCtx = null; }
+      if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+      if (ws) ws.close();
+    }
+
+    async function sendText(text) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        await startSession(); await new Promise(r => setTimeout(r, 1200));
+        return;
+      }
+      appendFeed("SUPERVISOR PROMPT", "bg-slate-800 text-slate-200", text);
+      ws.send(JSON.stringify({ type: "text_prompt", text }));
+    }
+
+    async function refreshState(manual = false) {
+      const btn = document.getElementById("refreshBtn");
+      const status = document.getElementById("refreshStatus");
+      if (manual && btn) btn.textContent = "Refreshing...";
+      const res = await fetch("/api/state");
+      const data = await res.json();
+      document.getElementById("fleetBox").innerHTML = data.fleet.map(f => `
+        <div class="flex justify-between items-center p-2 rounded bg-slate-950 border ${f.alert_status !== 'NORMAL' ? 'border-rose-700 text-rose-300' : 'border-slate-800'}">
+          <span><b>${f.truck_id}</b> (${f.route})</span>
+          <span><b>${f.current_temp_c}°C</b> / ${f.max_allowed_temp_c}°C [${f.alert_status}]</span>
+        </div>
+      `).join("");
+
+      document.getElementById("inventoryBox").innerHTML = data.inventory.map(i => `
+        <div class="flex justify-between items-center p-2 rounded bg-slate-950 border ${i.current_units < i.min_threshold ? 'border-amber-700 text-amber-300' : 'border-slate-800'}">
+          <span><b>${i.hub_code}</b> — ${i.hub_name}</span>
+          <span><b>${i.current_units}</b> / ${i.min_threshold} units</span>
+        </div>
+      `).join("");
+      if (manual && status && btn) {
+        btn.textContent = "Refresh SQL";
+        status.textContent = "✓ Refreshed " + new Date().toLocaleTimeString();
+        setTimeout(() => { status.textContent = ""; }, 3000);
+      }
+    }
+
+    refreshState();
+  </script>
+</body>
+</html>
